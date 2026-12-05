@@ -102,7 +102,7 @@ function schemaSpec(
       generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
     };
   }
-  if (provider === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-[5-9]|o[134])/.test(model)) {
+  if (provider === 'openai' && isOpenAIModel(model)) {
     return { mode: 'json-schema', schema, name, strict: true, diagnostic: null };
   }
   if (provider === 'groq') {
@@ -119,6 +119,15 @@ function schemaSpec(
     return { mode: 'json-object', schema, name, diagnostic: 'model_schema_support_unknown' };
   }
   return { mode: 'prompt-only', schema, name, diagnostic: 'native_schema_unavailable' };
+}
+
+/**
+ * OpenAI's own model ids, of any generation (gpt-4o, gpt-6.1-terra, o3,
+ * chatgpt-*); other ids mean an OpenAI-compatible server. No version numbers,
+ * so new OpenAI releases match without an edit.
+ */
+function isOpenAIModel(model: string): boolean {
+  return /^(gpt-|o\d|chatgpt-)/.test(model);
 }
 
 function openAIResponseFormat(structured?: StructuredOutputSpec | null): Record<string, unknown> | null {
@@ -220,15 +229,6 @@ function geminiAdapter(): ProviderAdapter {
   };
 }
 
-/**
- * OpenAI reasoning models (o-series, gpt-5 and later) and Claude 5 models
- * reject or ignore `temperature` and `top_p`; OpenRouter lists neither for
- * them. Matching on "mini" used to drop them for every gemini-* model too.
- */
-function rejectsSamplingParameters(model: string): boolean {
-  return /(^|\/)(o\d|gpt-[5-9]|claude-[a-z]+-5)/.test(model);
-}
-
 function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): ProviderAdapter {
   return {
     provider,
@@ -259,7 +259,10 @@ function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): Pr
             ? { reasoning_effort: 'none' }
             : {}),
           ...(responseFormat ? { response_format: responseFormat } : {}),
-          ...(rejectsSamplingParameters(config.model)
+          // OpenAI's current models are reasoning models that reject sampling
+          // settings. OpenRouter drops settings a routed model does not
+          // support, so it can always take them.
+          ...(provider === 'openai' && isOpenAIModel(config.model)
             ? {}
             : { temperature: API_CONSTANTS.DEFAULT_TEMPERATURE, top_p: API_CONSTANTS.DEFAULT_TOP_P }),
           // Screenshots can hold private pages: OpenRouter must route only to
@@ -267,7 +270,7 @@ function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): Pr
           ...(provider === 'openrouter'
             ? { provider: { data_collection: 'deny' }, usage: { include: true } }
             : {}),
-          ...(provider === 'openai' && /^(gpt-|o\d)/.test(config.model)
+          ...(provider === 'openai' && isOpenAIModel(config.model)
             ? { max_completion_tokens: maxOutputTokens }
             : { max_tokens: maxOutputTokens }),
         }),

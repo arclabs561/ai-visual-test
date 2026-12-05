@@ -11,6 +11,7 @@ test('provider capability negotiation is model-aware and explicit', () => {
     ['gemini', 'gemini-3.5-flash-lite', 'json-schema', null, undefined],
     ['openai', 'gpt-4o', 'json-schema', null, true],
     ['openai', 'gpt-6.1-terra', 'json-schema', null, true],
+    ['openai', 'gpt-7-hypothetical', 'json-schema', null, true],
     ['openai', 'custom/vision', 'json-object', 'model_schema_support_unknown', undefined],
     ['groq', 'openai/gpt-oss-20b', 'json-schema', null, true],
     ['groq', 'qwen/qwen3.6-27b', 'json-object', 'model_schema_support_unknown', undefined],
@@ -203,7 +204,7 @@ test('OpenRouter requests deny data collection and ask for usage', async t => {
   assert.equal(bodies[1].provider, undefined, 'only OpenRouter takes routing preferences');
 });
 
-test('sampling parameters are dropped only for reasoning models', async t => {
+test('sampling parameters are dropped only for direct OpenAI', async t => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   const bodies = [];
@@ -214,14 +215,12 @@ test('sampling parameters are dropped only for reasoning models', async t => {
   const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
   const models = [
     ['openrouter', 'google/gemini-3.5-flash-lite', true],
+    ['openrouter', '~anthropic/claude-haiku-latest', true],
+    ['openrouter', 'openrouter/auto', true],
     ['groq', 'qwen/qwen3.6-27b', true],
-    ['openai', 'gpt-4o-mini', true],
-    ['openai', 'o4-mini', false],
-    ['openai', 'gpt-5', false],
     ['openai', 'gpt-6.1-terra', false],
-    ['openrouter', 'openai/gpt-6-luna', false],
-    ['openrouter', 'anthropic/claude-haiku-5.5', false],
-    ['openrouter', 'openai/o3', false],
+    ['openai', 'gpt-7-hypothetical', false],
+    ['openai', 'custom/vision', true],
   ];
   for (const [provider, model] of models) {
     await getProviderAdapter(provider).call({ ...common, config: { apiUrl: 'https://provider.invalid/v1', model } });

@@ -52,6 +52,22 @@ jobs:
         if: matrix.node-version == '18.x'
         run: npm run test:package
 
+  default-models:
+    # Weekly: fail when OpenRouter stops offering a default model id.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+      - name: Check default model ids
+        run: npm run check:models
+
   lint:
     runs-on: ubuntu-latest
     

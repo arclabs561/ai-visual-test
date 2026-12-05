@@ -22,15 +22,23 @@ These entries identify source changes without assigning a package release.
   nearest the mean) instead of the mean; the mean is in `meanScore`.
 - Default models are current as of 2026-12-05. The OpenRouter default was
   `anthropic/claude-sonnet-4`, which OpenRouter no longer lists; it is now
-  `openrouter/auto`. Tiers pin Claude 5.5 (OpenRouter and direct), GPT-6
+  `openrouter/auto`, and OpenRouter tiers use the moving
+  `~anthropic/claude-{haiku,sonnet,opus}-latest` aliases. Direct tiers pin
+  Claude 5.5, GPT-6
   (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`) and Gemini
   (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-4-carbon`). Default
   prices changed with them.
 - Results carry `respondedModel`, the model the provider says answered, and
   `estimatedCost` uses the cost OpenRouter reports when present
   (`source: 'reported'`).
-- `temperature` and `top_p` are no longer sent to GPT-6 or Claude 5 models,
-  which ignore or reject them; GPT-6 keeps native JSON-schema output.
+- Request settings follow the provider, not a list of model versions, so new
+  models need no edit: OpenAI's own models (any `gpt-`, `o<n>` or `chatgpt-`
+  id) get native JSON-schema output and `max_completion_tokens`, and no
+  `temperature` or `top_p`, which its reasoning models reject. This also
+  drops the 0.1 temperature older direct `gpt-4o` calls used. OpenRouter
+  keeps sending them; it drops settings a routed model does not support.
+- `npm run check:models` (weekly in CI) fails when OpenRouter stops offering
+  a default model id.
 - OpenRouter requests deny data collection, including unpinned evaluator
   requests, and ask for usage.
 - `validateComparison` names the screenshots by position in both passes

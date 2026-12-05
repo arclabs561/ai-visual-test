@@ -57,11 +57,12 @@ export const MODEL_TIERS = {
     best: 'qwen/qwen3.6-27b'
   },
   openrouter: {
-    // Pinned ids, so a tier names one judge. Checked against OpenRouter's
-    // /api/v1/models on 2026-12-05.
-    fast: 'anthropic/claude-haiku-5.5',
-    balanced: 'anthropic/claude-sonnet-5.5',
-    best: 'anthropic/claude-opus-5.5'
+    // OpenRouter's moving aliases follow each new release of a family.
+    // Results record the model that answered (`respondedModel`); pin an id
+    // such as anthropic/claude-sonnet-5.5 when scores must stay comparable.
+    fast: '~anthropic/claude-haiku-latest',
+    balanced: '~anthropic/claude-sonnet-latest',
+    best: '~anthropic/claude-opus-latest'
   }
 };
 

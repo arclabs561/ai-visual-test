@@ -11,6 +11,20 @@ These entries identify source changes without assigning a package release.
 
 ## [Unreleased]
 
+### Changed (breaking)
+- Importing the library no longer reads a `.env` file. Call `loadEnv()` (now
+  also exported from the package root) to load one. The CLI still loads
+  `.env` from its working directory, and `AI_VISUAL_TEST_DISABLE_ENV_FILE=1`
+  still turns loading off.
+- The response cache is off by default. Turn it on with `cacheEnabled: true`
+  or `AI_VISUAL_TEST_CACHE=1`; `DISABLE_LLM_CACHE=true` still turns the
+  environment setting off.
+- Judging without an API key throws a `ConfigError` naming the variables to
+  set (for example `GEMINI_API_KEY` or `API_KEY`) instead of quietly
+  returning `enabled: false`. Pass `enabled: false` for an explicit dry run;
+  it now disables judging even when a key is set. `Config` gains
+  `disabledReason` (`'explicit'`, `'missing-api-key'` or `null`).
+
 ### Changed
 - The published package is no longer obfuscated. `npm run build` now copies the
   staged sources to `dist/` unchanged (`scripts/build-dist.mjs`). Earlier

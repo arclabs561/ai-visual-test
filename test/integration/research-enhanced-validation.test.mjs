@@ -40,6 +40,7 @@ test('validateWithAllResearchEnhancements accepts options', () => {
 test('validateWithAllResearchEnhancements preserves the user prompt while building the default rubric', async () => {
   const result = await validateWithAllResearchEnhancements('/tmp/research-rubric-regression.png', 'Evaluate layout contrast', {
     apiKey: null,
+    enabled: false,
     enableBiasDetection: false,
     enableBiasMitigation: false,
   });

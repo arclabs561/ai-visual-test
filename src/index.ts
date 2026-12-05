@@ -1,11 +1,10 @@
 /** Public package barrel for visual review APIs and integration conveniences. */
 
-import { loadEnv } from './load-env.js';
 import { VLLMJudge, validateScreenshot as validateScreenshotImpl } from '#judge';
 import type { SemanticInfo } from '#public-contract';
 
-loadEnv();
-
+/** Load whitelisted keys from a `.env` file into `process.env`. Importing the package does not do this. */
+export { loadEnv } from './load-env.js';
 export { VLLMJudge, validateScreenshotImpl as validateScreenshot };
 /** Backward-compatible alias for {@link validateScreenshot}. */
 export { validateScreenshotImpl as _validateScreenshot };

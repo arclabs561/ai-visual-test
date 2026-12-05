@@ -7,6 +7,8 @@ import assert from 'node:assert';
 import { writeFileSync, unlinkSync, existsSync, mkdirSync, rmdirSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { loadEnv } from '../../src/load-env.js';
 
 const TEST_DIR = join(tmpdir(), 'ai-visual-test-load-env');
@@ -175,6 +177,36 @@ test('loadEnv - respects existing env vars', () => {
   } finally {
     delete process.env.GEMINI_API_KEY;
   }
+});
+
+test('importing the library does not read .env; calling loadEnv() does', () => {
+  writeFileSync(join(TEST_DIR, '.env'), 'GEMINI_API_KEY=from-dotenv-file\nAI_VISUAL_TEST_CACHE=1');
+  const modules = ['index.js', 'config.js', 'data-extractor.js']
+    .map(name => fileURLToPath(new URL(`../../src/${name}`, import.meta.url)));
+  const loadEnvModule = fileURLToPath(new URL('../../src/load-env.js', import.meta.url));
+  const script = [
+    ...modules.map(path => `await import(${JSON.stringify(path)});`),
+    'const afterImport = process.env.GEMINI_API_KEY ?? null;',
+    `const { loadEnv } = await import(${JSON.stringify(loadEnvModule)});`,
+    'loadEnv();',
+    'console.log(JSON.stringify({ afterImport, afterLoad: process.env.GEMINI_API_KEY ?? null, cache: process.env.AI_VISUAL_TEST_CACHE ?? null }));',
+  ].join('\n');
+  const env = { ...process.env };
+  delete env.AI_VISUAL_TEST_DISABLE_ENV_FILE;
+  delete env.GEMINI_API_KEY;
+  delete env.AI_VISUAL_TEST_CACHE;
+
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: TEST_DIR, env, encoding: 'utf8',
+  });
+
+  assert.strictEqual(child.status, 0, child.stderr);
+  const lastLine = child.stdout.trim().split('\n').at(-1);
+  assert.deepStrictEqual(JSON.parse(lastLine), {
+    afterImport: null,
+    afterLoad: 'from-dotenv-file',
+    cache: '1',
+  });
 });
 
 test('loadEnv - ignores non-whitelisted keys', () => {

@@ -5,6 +5,8 @@ export interface ValidationResult {
   kind?: 'scalar' | 'comparison';
   provider?: string | null;
   model?: string | null;
+  /** Model the provider reports as having answered; differs from `model` under a router. */
+  respondedModel?: string | null;
   judgment?: string | null;
   score: number | null;
   issues: string[];

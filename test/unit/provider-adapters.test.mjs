@@ -8,8 +8,9 @@ const SCHEMA = { type: 'object' };
 
 test('provider capability negotiation is model-aware and explicit', () => {
   const cases = [
-    ['gemini', 'gemini-2.5-flash', 'json-schema', null, undefined],
+    ['gemini', 'gemini-3.5-flash-lite', 'json-schema', null, undefined],
     ['openai', 'gpt-4o', 'json-schema', null, true],
+    ['openai', 'gpt-6.1-terra', 'json-schema', null, true],
     ['openai', 'custom/vision', 'json-object', 'model_schema_support_unknown', undefined],
     ['groq', 'openai/gpt-oss-20b', 'json-schema', null, true],
     ['groq', 'qwen/qwen3.6-27b', 'json-object', 'model_schema_support_unknown', undefined],
@@ -192,10 +193,10 @@ test('OpenRouter requests deny data collection and ask for usage', async t => {
   };
   const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
   await getProviderAdapter('openrouter').call({
-    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'google/gemini-2.5-flash' },
+    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'google/gemini-3.5-flash-lite' },
   });
   await getProviderAdapter('openai').call({
-    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'gpt-4o' },
+    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'gpt-6-luna' },
   });
   assert.deepEqual(bodies[0].provider, { data_collection: 'deny' });
   assert.deepEqual(bodies[0].usage, { include: true });
@@ -212,10 +213,14 @@ test('sampling parameters are dropped only for reasoning models', async t => {
   };
   const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
   const models = [
-    ['openrouter', 'google/gemini-2.5-flash', true],
+    ['openrouter', 'google/gemini-3.5-flash-lite', true],
+    ['groq', 'qwen/qwen3.6-27b', true],
     ['openai', 'gpt-4o-mini', true],
     ['openai', 'o4-mini', false],
     ['openai', 'gpt-5', false],
+    ['openai', 'gpt-6.1-terra', false],
+    ['openrouter', 'openai/gpt-6-luna', false],
+    ['openrouter', 'anthropic/claude-haiku-5.5', false],
     ['openrouter', 'openai/o3', false],
   ];
   for (const [provider, model] of models) {

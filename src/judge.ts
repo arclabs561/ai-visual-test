@@ -923,6 +923,9 @@ Use "indeterminate" when the evidence is insufficient to choose or declare a tie
       kind: reviewOutcome?.kind || 'scalar',
       provider: this.provider,
       model: this.providerConfig.model,
+      // The model that actually answered; differs from `model` under a router
+      // such as openrouter/auto.
+      respondedModel: typeof data?.model === 'string' ? data.model : null,
       judgment,
       score: semanticInfo.score,
       issues: semanticInfo.issues,
@@ -1133,7 +1136,20 @@ Use "indeterminate" when the evidence is insufficient to choose or declare a tie
     }
     
     const { inputTokens, outputTokens } = getProviderAdapter(provider).extractUsage(data);
-    
+
+    // OpenRouter reports the billed cost when asked (`usage.include`); prefer
+    // it, since the auto router's model and price are not known in advance.
+    const reportedCost = (data.usage as AnyRecord | undefined)?.cost;
+    if (typeof reportedCost === 'number' && Number.isFinite(reportedCost)) {
+      return {
+        inputTokens,
+        outputTokens,
+        totalCost: reportedCost.toFixed(6),
+        currency: 'USD',
+        source: 'reported'
+      };
+    }
+
     const inputCost = (inputTokens / 1_000_000) * this.providerConfig.pricing.input;
     const outputCost = (outputTokens / 1_000_000) * this.providerConfig.pricing.output;
     const totalCost = inputCost + outputCost;

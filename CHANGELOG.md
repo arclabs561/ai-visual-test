@@ -20,6 +20,21 @@ These entries identify source changes without assigning a package release.
   call can now take up to `(maxRetries + 1) * timeout` plus backoff.
 - `selfConsistencyCheck` returns the majority score (ties go to the score
   nearest the mean) instead of the mean; the mean is in `meanScore`.
+- Default models are current as of 2026-12-05. The OpenRouter default was
+  `anthropic/claude-sonnet-4`, which OpenRouter no longer lists; it is now
+  `openrouter/auto`. Tiers pin Claude 5.5 (OpenRouter and direct), GPT-6
+  (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`) and Gemini
+  (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-4-carbon`). Default
+  prices changed with them.
+- Results carry `respondedModel`, the model the provider says answered, and
+  `estimatedCost` uses the cost OpenRouter reports when present
+  (`source: 'reported'`).
+- `temperature` and `top_p` are no longer sent to GPT-6 or Claude 5 models,
+  which ignore or reject them; GPT-6 keeps native JSON-schema output.
+- OpenRouter requests deny data collection, including unpinned evaluator
+  requests, and ask for usage.
+- `validateComparison` names the screenshots by position in both passes
+  instead of as "before" and "after".
 
 ### Fixed
 - The cache's byte-size cap evicted the most recently used entries; it now

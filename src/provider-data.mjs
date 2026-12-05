@@ -34,19 +34,21 @@ export function canonicalizeProviderName(provider) {
  */
 export const MODEL_TIERS = {
   gemini: {
-    fast: 'gemini-2.5-flash',          // Fast, cost-effective (stable)
-    balanced: 'gemini-2.5-flash',      // Good balance (using Flash as default balanced too)
-    best: 'gemini-3-pro-preview'       // High quality (preview)
+    // Checked against Google's model list on 2026-12-05; 2.5 is deprecated.
+    fast: 'gemini-3.5-flash-lite',
+    balanced: 'gemini-4-hydrogen',
+    best: 'gemini-4-carbon'
   },
   openai: {
-    fast: 'gpt-4o-mini',               // Fast, cheaper
-    balanced: 'gpt-4o',                // Balanced (current production)
-    best: 'gpt-5'                      // High quality (late 2025, latest production)
+    // Checked against OpenAI's model docs on 2026-12-05.
+    fast: 'gpt-6-luna',
+    balanced: 'gpt-6.1-terra',
+    best: 'gpt-6.2-sol'
   },
   claude: {
-    fast: 'claude-haiku-4-5',           // Fast, cheaper (Haiku 4.5, Feb 2025)
-    balanced: 'claude-sonnet-4-5',      // Balanced (Sept 2025)
-    best: 'claude-opus-4-6'             // High quality (Opus 4.6, March 2026)
+    fast: 'claude-haiku-5-5',
+    balanced: 'claude-sonnet-5-5',
+    best: 'claude-opus-5-5'
   },
   groq: {
     // Qwen 3.6 27B is Groq's current broadly available vision model.
@@ -55,10 +57,11 @@ export const MODEL_TIERS = {
     best: 'qwen/qwen3.6-27b'
   },
   openrouter: {
-    // OpenRouter provides access to multiple models via unified API
-    fast: 'anthropic/claude-haiku-4-5',       // Fast, cheaper via OpenRouter
-    balanced: 'anthropic/claude-sonnet-4-5',  // Balanced via OpenRouter
-    best: 'anthropic/claude-opus-4-6'         // High quality via OpenRouter
+    // Pinned ids, so a tier names one judge. Checked against OpenRouter's
+    // /api/v1/models on 2026-12-05.
+    fast: 'anthropic/claude-haiku-5.5',
+    balanced: 'anthropic/claude-sonnet-5.5',
+    best: 'anthropic/claude-opus-5.5'
   }
 };
 
@@ -75,25 +78,25 @@ export const PROVIDER_CONFIGS = {
   gemini: {
     name: 'gemini',
     apiUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',            // Latest stable (June 2025)
+    model: 'gemini-3.5-flash-lite',
     freeTier: true,
-    pricing: { input: 0.10, output: 0.40 }, // 2.5 Flash is cheaper
+    pricing: { input: 0.30, output: 2.50 },
     priority: 1
   },
   openai: {
     name: 'openai',
     apiUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o',                    // Current production
+    model: 'gpt-6.1-terra',
     freeTier: false,
-    pricing: { input: 5.00, output: 15.00 },
+    pricing: { input: 1.00, output: 5.00 },
     priority: 2
   },
   claude: {
     name: 'claude',
     apiUrl: 'https://api.anthropic.com/v1',
-    model: 'claude-sonnet-4-5',         // Latest flagship (Sept 2025)
+    model: 'claude-sonnet-5-5',
     freeTier: false,
-    pricing: { input: 3.00, output: 15.00 },
+    pricing: { input: 2.00, output: 10.00 },
     priority: 3
   },
   groq: {
@@ -110,9 +113,13 @@ export const PROVIDER_CONFIGS = {
   openrouter: {
     name: 'openrouter',
     apiUrl: 'https://openrouter.ai/api/v1', // OpenAI-compatible endpoint
-    model: 'anthropic/claude-sonnet-4',     // Default to Claude Sonnet via OpenRouter
+    // The auto router picks a current model per request, so this default
+    // cannot go stale. Results record the model that answered
+    // (`respondedModel`) and the cost OpenRouter reports. Pin a model (or a
+    // tier) when scores must be compared across runs.
+    model: 'openrouter/auto',
     freeTier: false,
-    pricing: { input: 3.00, output: 15.00 }, // Varies by model
+    pricing: { input: 2.00, output: 10.00 }, // Pre-call estimate only
     priority: 2,
     visionSupported: true
   }

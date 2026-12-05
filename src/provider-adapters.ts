@@ -102,7 +102,7 @@ function schemaSpec(
       generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
     };
   }
-  if (provider === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-5|o[134])/.test(model)) {
+  if (provider === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-[5-9]|o[134])/.test(model)) {
     return { mode: 'json-schema', schema, name, strict: true, diagnostic: null };
   }
   if (provider === 'groq') {
@@ -221,12 +221,12 @@ function geminiAdapter(): ProviderAdapter {
 }
 
 /**
- * OpenAI reasoning models (o1, o3, o4-mini, gpt-5 and their routed names)
- * reject `temperature` and `top_p`. Matching on "mini" used to drop them for
- * every gemini-* model too.
+ * OpenAI reasoning models (o-series, gpt-5 and later) and Claude 5 models
+ * reject or ignore `temperature` and `top_p`; OpenRouter lists neither for
+ * them. Matching on "mini" used to drop them for every gemini-* model too.
  */
 function rejectsSamplingParameters(model: string): boolean {
-  return /(^|\/)(o\d|gpt-5)/.test(model);
+  return /(^|\/)(o\d|gpt-[5-9]|claude-[a-z]+-5)/.test(model);
 }
 
 function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): ProviderAdapter {
@@ -267,7 +267,7 @@ function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): Pr
           ...(provider === 'openrouter'
             ? { provider: { data_collection: 'deny' }, usage: { include: true } }
             : {}),
-          ...(config.model.startsWith('gpt-4o') || config.model.startsWith('gpt-5')
+          ...(provider === 'openai' && /^(gpt-|o\d)/.test(config.model)
             ? { max_completion_tokens: maxOutputTokens }
             : { max_tokens: maxOutputTokens }),
         }),

@@ -17,8 +17,8 @@
  *
  * Configure via env:
  *   VIDEO_PROVIDER  'openrouter' | 'gemini' (default: openrouter)
- *   VIDEO_MODEL     model id (default: google/gemini-3.1-pro-preview for OR,
- *                              gemini-3-pro-preview for direct gemini)
+ *   VIDEO_MODEL     model id (default: google/gemini-4-hydrogen for OR,
+ *                              gemini-4-hydrogen for direct gemini)
  *   VIDEO_MAX_MB    transcode trigger (default: 9)
  */
 
@@ -32,7 +32,7 @@ if (paths.length === 0) {
 
 const provider = process.env.VIDEO_PROVIDER || 'openrouter';
 const model = process.env.VIDEO_MODEL ||
-  (provider === 'openrouter' ? 'google/gemini-3.1-pro-preview' : 'gemini-3-pro-preview');
+  (provider === 'openrouter' ? 'google/gemini-4-hydrogen' : 'gemini-4-hydrogen');
 const maxMB = parseInt(process.env.VIDEO_MAX_MB || '9', 10);
 
 const prompt = `You are reviewing a recorded video for visual / UX issues.

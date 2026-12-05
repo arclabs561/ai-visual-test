@@ -146,10 +146,15 @@ test('validateComparison: passes both images and wrapped prompt to judge', async
       capturedArgs[0].prompt.includes(userPrompt),
       'Prompt should include user prompt'
     );
-    assert.ok(
-      capturedArgs[0].prompt.includes('improvements or regressions'),
-      'Prompt should mention improvements/regressions'
-    );
+    // Both passes get the same text, so it must not name a picture's role:
+    // in the swapped pass "before" would point at the after image.
+    assert.strictEqual(capturedArgs[0].prompt, capturedArgs[1].prompt);
+    for (const word of ['before', 'after', 'improvement', 'regression']) {
+      assert.ok(
+        !capturedArgs[0].prompt.toLowerCase().replace(userPrompt.toLowerCase(), '').includes(word),
+        `Comparison prompt should not say "${word}"`
+      );
+    }
 
     // Verify context includes testType
     assert.strictEqual(capturedArgs[0].context.testType, 'comparison');

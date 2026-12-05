@@ -15,10 +15,10 @@
 
 import { readFileSync, existsSync } from 'fs';
 import { dirname, basename, resolve } from 'path';
-import { createConfig, getConfig } from './config.js';
+import { apiKeyEnvNames, createConfig } from './config.js';
 import { getCached, setCached } from './cache.js';
 import { createHash } from 'crypto';
-import { FileError, ProviderError, TimeoutError, ValidationError } from './errors.js';
+import { ConfigError, FileError, ProviderError, TimeoutError, ValidationError } from './errors.js';
 import { log, warn } from './logger.js';
 import { evaluateTemporalDecision } from '#temporal-prompt-formatting';
 import { recordCost } from './cost-tracker.js';
@@ -309,12 +309,20 @@ export class VLLMJudge {
     this._validateImagePaths(imagePaths);
     const isMultiImage = imagePaths.length > 1;
     if (!this.enabled) {
-      // Return normalized disabled result
+      if (this.config.disabledReason === 'missing-api-key') {
+        const envNames = apiKeyEnvNames(this.provider);
+        throw new ConfigError(
+          `No API key for provider "${this.provider}". Set ${envNames.join(' or ')}, pass apiKey, ` +
+          'or pass enabled: false to run without a provider.',
+          { provider: this.provider, envVars: envNames },
+        );
+      }
+      // Explicit dry run (enabled: false): return normalized disabled result
       return normalizeValidationResult({
         enabled: false,
         provider: this.provider,
         model: this.providerConfig.model,
-        message: `API validation disabled (set ${this.provider.toUpperCase()}_API_KEY or API_KEY)`,
+        message: 'API validation disabled (enabled: false)',
         pricing: this.providerConfig.pricing,
         score: null,
         issues: [],
@@ -923,6 +931,9 @@ Use "indeterminate" when the evidence is insufficient to choose or declare a tie
       kind: reviewOutcome?.kind || 'scalar',
       provider: this.provider,
       model: this.providerConfig.model,
+      // The model that actually answered; differs from `model` under a router
+      // such as openrouter/auto.
+      respondedModel: typeof data?.model === 'string' ? data.model : null,
       judgment,
       score: semanticInfo.score,
       issues: semanticInfo.issues,
@@ -1133,7 +1144,20 @@ Use "indeterminate" when the evidence is insufficient to choose or declare a tie
     }
     
     const { inputTokens, outputTokens } = getProviderAdapter(provider).extractUsage(data);
-    
+
+    // OpenRouter reports the billed cost when asked (`usage.include`); prefer
+    // it, since the auto router's model and price are not known in advance.
+    const reportedCost = (data.usage as AnyRecord | undefined)?.cost;
+    if (typeof reportedCost === 'number' && Number.isFinite(reportedCost)) {
+      return {
+        inputTokens,
+        outputTokens,
+        totalCost: reportedCost.toFixed(6),
+        currency: 'USD',
+        source: 'reported'
+      };
+    }
+
     const inputCost = (inputTokens / 1_000_000) * this.providerConfig.pricing.input;
     const outputCost = (outputTokens / 1_000_000) * this.providerConfig.pricing.output;
     const totalCost = inputCost + outputCost;

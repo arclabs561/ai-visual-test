@@ -52,8 +52,8 @@ describe('estimateCost', () => {
   });
 
   test('accepts model override', () => {
-    const result = estimateCost('openai', { model: 'gpt-4o-mini' });
-    assert.strictEqual(result.model, 'gpt-4o-mini');
+    const result = estimateCost('openai', { model: 'gpt-6-luna' });
+    assert.strictEqual(result.model, 'gpt-6-luna');
     // Pricing still uses provider config (not model-specific)
     assert.strictEqual(result.provider, 'openai');
   });
@@ -71,22 +71,20 @@ describe('estimateCost', () => {
   });
 
   test('cost matches manual calculation for gemini', () => {
-    // Gemini pricing: input $0.10/1M, output $0.40/1M
     const result = estimateCost('gemini', { imageCount: 2, promptLength: 400 });
     // input tokens: 2*1500 + ceil(400/4) = 3000 + 100 = 3100
     // output tokens: 500
-    const expectedInput = (3100 / 1_000_000) * 0.10;
-    const expectedOutput = (500 / 1_000_000) * 0.40;
+    const expectedInput = (3100 / 1_000_000) * PROVIDER_CONFIGS.gemini.pricing.input;
+    const expectedOutput = (500 / 1_000_000) * PROVIDER_CONFIGS.gemini.pricing.output;
     const expected = (expectedInput + expectedOutput).toFixed(6);
     assert.strictEqual(result.estimatedCost, expected);
     assert.strictEqual(result.estimatedInputTokens, 3100);
   });
 
   test('cost matches manual calculation for openai', () => {
-    // OpenAI pricing: input $5.00/1M, output $15.00/1M
     const result = estimateCost('openai');
-    const expectedInput = (1550 / 1_000_000) * 5.00;
-    const expectedOutput = (500 / 1_000_000) * 15.00;
+    const expectedInput = (1550 / 1_000_000) * PROVIDER_CONFIGS.openai.pricing.input;
+    const expectedOutput = (500 / 1_000_000) * PROVIDER_CONFIGS.openai.pricing.output;
     const expected = (expectedInput + expectedOutput).toFixed(6);
     assert.strictEqual(result.estimatedCost, expected);
   });

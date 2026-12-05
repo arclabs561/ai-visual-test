@@ -43,13 +43,56 @@ test('createConfig - explicit API key', () => {
 
 test('createConfig - disabled when no API key', () => {
   const config = createConfig({ apiKey: null });
-  
+
   assert.strictEqual(config.enabled, false);
+  assert.strictEqual(config.disabledReason, 'missing-api-key');
+});
+
+test('createConfig - enabled: false disables even with a key, and says so', () => {
+  const config = createConfig({ apiKey: 'test-key', enabled: false });
+
+  assert.strictEqual(config.enabled, false);
+  assert.strictEqual(config.disabledReason, 'explicit');
+});
+
+test('createConfig - enabled config has no disabled reason', () => {
+  const config = createConfig({ apiKey: 'test-key' });
+
+  assert.strictEqual(config.enabled, true);
+  assert.strictEqual(config.disabledReason, null);
 });
 
 test('createConfig - cache configuration', () => {
   const config = createConfig({ cacheEnabled: false });
-  
+
+  assert.strictEqual(config.cache.enabled, false);
+});
+
+test('createConfig - cache is off by default', () => {
+  const config = createConfig({ env: {} });
+
+  assert.strictEqual(config.cache.enabled, false);
+});
+
+test('createConfig - cache opt-in by option', () => {
+  const config = createConfig({ env: {}, cacheEnabled: true });
+
+  assert.strictEqual(config.cache.enabled, true);
+});
+
+test('createConfig - cache opt-in by AI_VISUAL_TEST_CACHE', () => {
+  for (const value of ['1', 'true']) {
+    const config = createConfig({ env: { AI_VISUAL_TEST_CACHE: value } });
+    assert.strictEqual(config.cache.enabled, true, `AI_VISUAL_TEST_CACHE=${value}`);
+  }
+  assert.strictEqual(createConfig({ env: { AI_VISUAL_TEST_CACHE: '0' } }).cache.enabled, false);
+});
+
+test('createConfig - DISABLE_LLM_CACHE overrides the env opt-in', () => {
+  const config = createConfig({
+    env: { AI_VISUAL_TEST_CACHE: '1', DISABLE_LLM_CACHE: 'true' }
+  });
+
   assert.strictEqual(config.cache.enabled, false);
 });
 

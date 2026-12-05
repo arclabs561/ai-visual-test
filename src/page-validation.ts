@@ -150,7 +150,15 @@ export async function validatePage(
   }
 }
 
-/** Compare two screenshots using the VLM, counter-balancing image order by default. */
+/**
+ * Compare two screenshots using the VLM, counter-balancing image order by default.
+ *
+ * The prompt names the pictures only by position (Image A, Image B), never as
+ * "before" and "after": the second pass swaps the order, and a role word would
+ * then point at the wrong picture. `winner` is reported in the caller's order
+ * (A = `beforePath`, B = `afterPath`) and is `indeterminate` when the two
+ * orders disagree.
+ */
 export async function validateComparison(
   beforePath: string,
   afterPath: string,
@@ -167,8 +175,8 @@ export async function validateComparison(
   validatePrompt(prompt);
 
   const comparisonPrompt =
-    `Compare these two screenshots (before and after). ${prompt} ` +
-    'Identify what changed and whether the changes are improvements or regressions.';
+    `Compare these two screenshots. ${prompt} ` +
+    'Identify how they differ and which one meets this better, or say they are tied.';
 
   log('[Convenience] Comparing screenshots:', { beforePath, afterPath });
 

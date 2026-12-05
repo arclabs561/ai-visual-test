@@ -125,10 +125,14 @@ describe('Cost Optimization', () => {
 
 it('prices the same workload and preserves actual cost for model aliases', () => {
   const result = calculateCostComparison({ modelTier: 'balanced', modelPrices: {
-    'gemini-3-pro-preview': { input: 5, output: 20 }
+    'gemini-3.5-flash-lite': { input: 1, output: 4 },
+    'gemini-4-carbon': { input: 5, output: 20 }
   } }, { provider: 'gemini', estimatedCost: { totalCost: 0.04, inputTokens: 2000, outputTokens: 500 } });
-  assert.equal(result.savings.fast.absolute, 0);
+  // The observed (balanced) model keeps its actual cost; other tiers are priced
+  // from the same token counts.
   assert.equal(result.savings.balanced.absolute, 0);
+  assert.equal(result.tiers.fast, 0.004);
   assert.equal(result.tiers.best, 0.02);
-  assert.equal(optimizeCost({ budget: 0 }).withinBudget, false);
+  // The fast tier is the provider's default model, so it has a known price.
+  assert.equal(optimizeCost({ budget: 0, costSensitive: true }).withinBudget, false);
 });

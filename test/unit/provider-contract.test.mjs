@@ -46,7 +46,7 @@ test('rejects a JSON non-2xx envelope even without an error field', async () => 
 });
 
 test('joins all textual Gemini response parts', async () => {
-  const instance = judge('gemini', 'gemini-2.5-flash');
+  const instance = judge('gemini', 'gemini-3.5-flash-lite');
   const parsed = await instance._parseProviderResponse(new Response(JSON.stringify({
     candidates: [{ content: { parts: [{ thought: true }, { text: '{"score":' }, { text: '8}' }] } }]
   }), { headers: { 'content-type': 'application/json' } }));
@@ -84,6 +84,25 @@ test('sends a native schema and returns a validated scalar result', async t => {
   assert.equal(result.richRecommendations[0].suggestion, 'Raise contrast');
   assert.equal(result.richRecommendations[0].expectedImpact, 'improved user experience');
   assert.equal(result.outputFormat, 'structured');
+});
+
+test('records the model a router answered with and the cost it reports', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    ...scalarEnvelope(7),
+    model: 'google/gemini-3.5-flash-lite',
+    usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.00042 },
+  }), { headers: { 'content-type': 'application/json' } });
+
+  const result = await judge('openrouter', 'openrouter/auto').judgeScreenshot(fixtureImage(), 'Review this interface', {
+    useCache: false,
+    enableUncertaintyReduction: false
+  });
+
+  assert.equal(result.model, 'openrouter/auto');
+  assert.equal(result.respondedModel, 'google/gemini-3.5-flash-lite');
+  assert.equal(result.estimatedCost.totalCost, '0.000420');
 });
 
 test('preserves pairwise fields while keeping the candidate score compatible', async t => {

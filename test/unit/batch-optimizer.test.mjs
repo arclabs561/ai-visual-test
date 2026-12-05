@@ -205,7 +205,9 @@ test('BatchOptimizer: batchValidate without validateFn respects maxConcurrency',
   const opt = new BatchOptimizer({ maxConcurrency: 2, batchSize: 1, cacheEnabled: false });
   const peak = trackPeak(opt);
   const paths = Array.from({ length: 10 }, (_, i) => `/nonexistent/batch-${i}.png`);
-  await Promise.allSettled([opt.batchValidate(paths, 'prompt', {})]);
+  // enabled: false runs the real judge path as a dry run; without it the
+  // missing API key throws and batchValidate rejects with requests in flight.
+  await Promise.allSettled([opt.batchValidate(paths, 'prompt', { enabled: false })]);
   assert.ok(peak() >= 1, 'requests should have run');
   assert.ok(peak() <= 2, `peak concurrency ${peak()} exceeds maxConcurrency 2`);
   assert.strictEqual(opt.activeRequests, 0);

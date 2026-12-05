@@ -17,7 +17,7 @@ Node 18 or newer is required. The Playwright integration also needs
 
 ## Configure
 
-`.env` files are loaded automatically. Set a provider and its API key:
+Set a provider and its API key in the environment:
 
 ```bash
 VLM_PROVIDER=gemini
@@ -27,6 +27,22 @@ GEMINI_API_KEY=your-key-here
 Supported providers are `gemini`, `openai`, `claude`, `groq`, and `openrouter`.
 Use `ANTHROPIC_API_KEY` for `claude`; the others use `<PROVIDER>_API_KEY`.
 `VLM_MODEL` or a per-call `model` option pins a model.
+
+Importing the library does not read a `.env` file. To load one, call
+`loadEnv()` before reviewing (the CLI does this for its working directory):
+
+```js
+import { loadEnv } from '@arclabs561/ai-visual-test';
+
+loadEnv(); // reads ./.env; variables already set win
+```
+
+A review with no API key throws a `ConfigError` naming the variables to set.
+Pass `enabled: false` to run without a provider; results then have
+`enabled: false` and `score: null`.
+
+Responses are not cached unless you pass `cacheEnabled: true` or set
+`AI_VISUAL_TEST_CACHE=1`. `DISABLE_LLM_CACHE=true` overrides the variable.
 
 Optionally fail early in test setup:
 
@@ -47,7 +63,7 @@ const result = await validateScreenshot(
   { provider: 'gemini' },
 );
 
-console.log(result.score);           // 0–10, or null when validation is disabled
+console.log(result.score);           // 0–10, or null with enabled: false
 console.log(result.issues);          // detected problems
 console.log(result.recommendations); // suggested fixes
 ```

@@ -5,7 +5,6 @@
  * Designed to be flexible and extensible.
  */
 
-import { loadEnv } from './load-env.js';
 import { API_CONSTANTS } from './constants.js';
 import { MODEL_TIERS, PROVIDER_CONFIGS, canonicalizeProviderName } from './provider-data.mjs';
 
@@ -31,6 +30,8 @@ export interface ConfigOptions {
   modelTier?: ModelTier | null;
   model?: string | null;
   anchors?: VisualAnchors | null;
+  /** Pass `false` to run without a provider (dry run): judgements return `enabled: false` results. */
+  enabled?: boolean;
 }
 
 export interface ProviderConfig {
@@ -50,6 +51,11 @@ export interface Config {
   apiKey: string | null;
   providerConfig: ProviderConfig;
   enabled: boolean;
+  /**
+   * Why `enabled` is false: `'explicit'` when the caller passed `enabled: false`,
+   * `'missing-api-key'` when no key was found. `null` when enabled.
+   */
+  disabledReason: 'explicit' | 'missing-api-key' | null;
   anchors: VisualAnchors | null;
   cache: { enabled: boolean; dir: string | null };
   performance: { maxConcurrency: number; timeout: number };
@@ -72,8 +78,16 @@ function defaultProviderConfig(): ProviderConfig {
   return gemini;
 }
 
-// Load .env file on module load
-loadEnv();
+/** Environment variable names that supply an API key for `provider`, most specific first. */
+export function apiKeyEnvNames(provider: string): string[] {
+  const specific = provider === 'claude' ? 'ANTHROPIC_API_KEY' : `${provider.toUpperCase()}_API_KEY`;
+  return [specific, 'API_KEY'];
+}
+
+function isTruthyFlag(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true' || normalized === 'yes';
+}
 
 /**
  * Create configuration from environment or options.
@@ -82,6 +96,16 @@ loadEnv();
  *   1. Explicit options (provider, apiKey, model, modelTier)
  *   2. Environment variables (VLM_PROVIDER, VLM_MODEL, VLM_MODEL_TIER, *_API_KEY)
  *   3. Defaults (auto-detect cheapest provider, default model per provider)
+ *
+ * This reads `env` (default `process.env`) only; it does not read a `.env`
+ * file. Call `loadEnv()` first if you want one loaded.
+ *
+ * The response cache is off unless `cacheEnabled: true` or
+ * `AI_VISUAL_TEST_CACHE=1`; `DISABLE_LLM_CACHE=true` turns the env opt-in off.
+ *
+ * A missing API key does not throw here (callers probe configs for model
+ * names); it yields `enabled: false` with `disabledReason: 'missing-api-key'`,
+ * and judging with such a config throws a `ConfigError`.
  *
  * @param options - Configuration options
  * @returns Configuration object
@@ -100,7 +124,8 @@ export function createConfig(options: ConfigOptions = {}): Config {
     model = null,     // Explicit model override
     anchors = null    // Domain visual anchors: { domain?, positive?: string[], negative?: string[] }
   } = options;
-  const resolvedCacheEnabled = cacheEnabled ?? env.DISABLE_LLM_CACHE !== 'true';
+  const resolvedCacheEnabled = cacheEnabled
+    ?? (env.DISABLE_LLM_CACHE === 'true' ? false : isTruthyFlag(env.AI_VISUAL_TEST_CACHE));
 
   // Auto-detect provider if not specified
   const selectedProvider = canonicalProviderName(provider || detectProvider(env));
@@ -164,20 +189,16 @@ export function createConfig(options: ConfigOptions = {}): Config {
     }
   }
 
-  const enabled = !!selectedApiKey;
-  if (!enabled && selectedProvider) {
-    const expectedKey = selectedProvider === 'claude' ? 'ANTHROPIC_API_KEY' : `${selectedProvider.toUpperCase()}_API_KEY`;
-    // Import warn lazily to avoid circular deps at module load
-    import('./logger.js').then(({ warn }) => {
-      warn(`[Config] No API key found for provider "${selectedProvider}". Set ${expectedKey} in your environment or .env file. VLM calls will be disabled.`);
-    }).catch(() => {});
-  }
+  const explicitlyDisabled = options.enabled === false;
+  const enabled = !explicitlyDisabled && !!selectedApiKey;
+  const disabledReason = explicitlyDisabled ? 'explicit' : enabled ? null : 'missing-api-key';
 
   return {
     provider: selectedProvider,
     apiKey: selectedApiKey,
     providerConfig,
     enabled,
+    disabledReason,
     anchors: normalizedAnchors,
     cache: {
       enabled: resolvedCacheEnabled,

@@ -8,8 +8,10 @@ const SCHEMA = { type: 'object' };
 
 test('provider capability negotiation is model-aware and explicit', () => {
   const cases = [
-    ['gemini', 'gemini-2.5-flash', 'json-schema', null, undefined],
+    ['gemini', 'gemini-3.5-flash-lite', 'json-schema', null, undefined],
     ['openai', 'gpt-4o', 'json-schema', null, true],
+    ['openai', 'gpt-6.1-terra', 'json-schema', null, true],
+    ['openai', 'gpt-7-hypothetical', 'json-schema', null, true],
     ['openai', 'custom/vision', 'json-object', 'model_schema_support_unknown', undefined],
     ['groq', 'openai/gpt-oss-20b', 'json-schema', null, true],
     ['groq', 'qwen/qwen3.6-27b', 'json-object', 'model_schema_support_unknown', undefined],
@@ -180,4 +182,50 @@ test('provider envelope failures retain status and retry semantics', async () =>
     })),
     error => error instanceof ProviderError && error.details.failureKind === 'response_envelope',
   );
+});
+
+test('OpenRouter requests deny data collection and ask for usage', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  };
+  const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
+  await getProviderAdapter('openrouter').call({
+    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'google/gemini-3.5-flash-lite' },
+  });
+  await getProviderAdapter('openai').call({
+    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'gpt-6-luna' },
+  });
+  assert.deepEqual(bodies[0].provider, { data_collection: 'deny' });
+  assert.deepEqual(bodies[0].usage, { include: true });
+  assert.equal(bodies[1].provider, undefined, 'only OpenRouter takes routing preferences');
+});
+
+test('sampling parameters are dropped only for direct OpenAI', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  };
+  const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
+  const models = [
+    ['openrouter', 'google/gemini-3.5-flash-lite', true],
+    ['openrouter', '~anthropic/claude-haiku-latest', true],
+    ['openrouter', 'openrouter/auto', true],
+    ['groq', 'qwen/qwen3.6-27b', true],
+    ['openai', 'gpt-6.1-terra', false],
+    ['openai', 'gpt-7-hypothetical', false],
+    ['openai', 'custom/vision', true],
+  ];
+  for (const [provider, model] of models) {
+    await getProviderAdapter(provider).call({ ...common, config: { apiUrl: 'https://provider.invalid/v1', model } });
+  }
+  models.forEach(([provider, model, sends], i) => {
+    assert.equal('temperature' in bodies[i], sends, `${provider}/${model}`);
+  });
 });

@@ -3,6 +3,10 @@
  * 
  * Loads environment variables from .env file if it exists.
  * Works in both local development and deployed environments.
+ *
+ * Nothing calls this on import: library callers opt in by calling `loadEnv()`,
+ * and the CLI calls it for its working directory. Setting
+ * AI_VISUAL_TEST_DISABLE_ENV_FILE=1 makes every call a no-op.
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -30,7 +34,8 @@ const ALLOWED_ENV_KEYS = [
   'VLM_MODEL_TIER',
   'RATE_LIMIT_MAX_REQUESTS',
   'REQUIRE_AUTH',
-  'DISABLE_LLM_CACHE' // Disable LLM caching globally (set to 'true' to disable)
+  'DISABLE_LLM_CACHE', // Disable LLM caching globally (set to 'true' to disable)
+  'AI_VISUAL_TEST_CACHE' // Opt in to the response cache (set to '1' or 'true')
 ] as const;
 
 type AllowedEnvKey = typeof ALLOWED_ENV_KEYS[number];

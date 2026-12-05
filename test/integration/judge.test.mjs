@@ -32,7 +32,8 @@ describe('VLLMJudge', () => {
     // Create judge without API keys (disabled mode) - use null to explicitly disable
     judge = new VLLMJudge({
       provider: 'gemini',
-      apiKey: null, // Explicitly null to disable (won't check env vars)
+      apiKey: null, // Explicitly null: won't check env vars
+      enabled: false, // Dry run; a missing key without this throws ConfigError
       cacheEnabled: false
     });
     screenshotPath = await createMockScreenshot();
@@ -74,14 +75,14 @@ describe('VLLMJudge', () => {
     }, /Screenshot not found/);
   });
 
-  it('should return disabled result when API key not set', async () => {
+  it('should return disabled result in an explicit dry run', async () => {
     const result = await judge.judgeScreenshot(
       screenshotPath,
       'Test prompt',
       { testType: 'unit-test' }
     );
     
-    assert.strictEqual(result.enabled, false, 'enabled should be false when API key is null');
+    assert.strictEqual(result.enabled, false, 'enabled should be false in a dry run');
     assert.strictEqual(result.provider, 'gemini', 'provider should be gemini');
     assert.ok(result.message.includes('disabled'), 
       `message should include 'disabled', got: ${result.message}`);
@@ -125,13 +126,14 @@ describe('validateScreenshot', () => {
     }
   });
 
-  it('should validate screenshot without API key', async () => {
+  it('should validate screenshot in an explicit dry run', async () => {
     const result = await validateScreenshot(
       screenshotPath,
       'Test prompt',
       { 
         testType: 'unit-test',
-        apiKey: null // Explicitly disable to test disabled behavior
+        apiKey: null,
+        enabled: false // Explicit dry run
       }
     );
     
@@ -147,7 +149,8 @@ describe('validateScreenshot', () => {
         testType: 'payment-screen',
         viewport: { width: 1280, height: 720 },
         useCache: false,
-        apiKey: null // Explicitly disable to test disabled behavior
+        apiKey: null,
+        enabled: false // Explicit dry run
       }
     );
     
@@ -164,6 +167,7 @@ describe('validateScreenshot', () => {
         autoSelectProvider: true,
         env: { OPENAI_API_KEY: 'test-only-openai-key' },
         apiKey: null,
+        enabled: false,
       },
     );
 

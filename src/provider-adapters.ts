@@ -102,7 +102,7 @@ function schemaSpec(
       generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
     };
   }
-  if (provider === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-5|o[134])/.test(model)) {
+  if (provider === 'openai' && isOpenAIModel(model)) {
     return { mode: 'json-schema', schema, name, strict: true, diagnostic: null };
   }
   if (provider === 'groq') {
@@ -119,6 +119,15 @@ function schemaSpec(
     return { mode: 'json-object', schema, name, diagnostic: 'model_schema_support_unknown' };
   }
   return { mode: 'prompt-only', schema, name, diagnostic: 'native_schema_unavailable' };
+}
+
+/**
+ * OpenAI's own model ids, of any generation (gpt-4o, gpt-6.1-terra, o3,
+ * chatgpt-*); other ids mean an OpenAI-compatible server. No version numbers,
+ * so new OpenAI releases match without an edit.
+ */
+function isOpenAIModel(model: string): boolean {
+  return /^(gpt-|o\d|chatgpt-)/.test(model);
 }
 
 function openAIResponseFormat(structured?: StructuredOutputSpec | null): Record<string, unknown> | null {
@@ -250,10 +259,18 @@ function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): Pr
             ? { reasoning_effort: 'none' }
             : {}),
           ...(responseFormat ? { response_format: responseFormat } : {}),
-          ...(config.model.includes('mini') || config.model.includes('gpt-5')
+          // OpenAI's current models are reasoning models that reject sampling
+          // settings. OpenRouter drops settings a routed model does not
+          // support, so it can always take them.
+          ...(provider === 'openai' && isOpenAIModel(config.model)
             ? {}
             : { temperature: API_CONSTANTS.DEFAULT_TEMPERATURE, top_p: API_CONSTANTS.DEFAULT_TOP_P }),
-          ...(config.model.startsWith('gpt-4o') || config.model.startsWith('gpt-5')
+          // Screenshots can hold private pages: OpenRouter must route only to
+          // providers that do not keep or train on requests, and report cost.
+          ...(provider === 'openrouter'
+            ? { provider: { data_collection: 'deny' }, usage: { include: true } }
+            : {}),
+          ...(provider === 'openai' && isOpenAIModel(config.model)
             ? { max_completion_tokens: maxOutputTokens }
             : { max_tokens: maxOutputTokens }),
         }),

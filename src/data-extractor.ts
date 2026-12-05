@@ -1,10 +1,7 @@
 /** Structured extraction from text, with JSON, LLM, and regex strategies. */
 import { createConfig, type Config } from './config.js';
-import { loadEnv } from './load-env.js';
 import { warn } from './logger.js';
 import { ValidationError } from '#errors';
-
-loadEnv();
 
 /** JSON-schema-like field names are accepted; only primitive names have runtime type checks. */
 export type ExtractionFieldType = string;

@@ -119,6 +119,11 @@ try {
     stdio: 'inherit',
   });
   const videoProgram = `const packageName = ${JSON.stringify(installedManifest.name)}; const root = await import(packageName); const video = await import(packageName + '/video'); if (root.VideoJudge !== video.VideoJudge || root.judgeVideo !== video.judgeVideo) throw new Error('Packed root/video exports are not identical'); const judge = new video.VideoJudge({ enabled: false, provider: 'gemini' }); if (!(judge instanceof video.VideoJudge)) throw new Error('Packed VideoJudge constructor failed');`;
+  const checklistProgram = `const checklist = await import(${JSON.stringify(installedManifest.name)} + '/checklist'); if (typeof checklist.evaluateChecklist !== 'function' || typeof checklist.parseChecklistOutcome !== 'function') throw new Error('Packed checklist export is missing');`;
+  execFileSync(process.execPath, ['--input-type=module', '--eval', checklistProgram], {
+    cwd: consumer,
+    stdio: 'pipe',
+  });
   execFileSync(process.execPath, ['--input-type=module', '--eval', videoProgram], {
     cwd: consumer,
     stdio: 'inherit',

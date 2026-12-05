@@ -40,6 +40,10 @@ export interface OpenRouterVisionRequestConfig {
   reasoning: typeof OPENROUTER_EVALUATION_REASONING;
   integerScore?: true;
   providerRouting?: OpenRouterProviderRouting;
+  /** Present only when the caller overrode the default temperature of 0. */
+  temperature?: number;
+  /** Present only when the caller asked for a seed. */
+  seed?: number;
 }
 
 /** Exact provider pinning for reproducible model routing. */
@@ -64,6 +68,10 @@ export interface OpenRouterVisionEvaluationRequest extends VisionEvaluationReque
   /** Optional exact OpenRouter provider endpoint slug; aliases and fallback routes are rejected. */
   providerSlug?: string;
   maximumOutputTokens?: number;
+  /** Sampling temperature; defaults to 0. Models that do not support it ignore it. */
+  temperature?: number;
+  /** Sampling seed, sent only when set; recorded in requestConfig. */
+  seed?: number;
   /** Test seam; production callers should leave this unset. */
   fetchImplementation?: typeof fetch;
   /** Test seam; production callers should leave this unset. */
@@ -357,13 +365,15 @@ function optionalIdentity(value: unknown, subject: string): string | undefined {
   return boundedText(value, subject, MAX_MODEL_CHARACTERS);
 }
 
-function parseCompletion(
-  value: unknown,
-  responseKind: OpenRouterVisionResponseKind,
-  requestConfig: OpenRouterVisionRequestConfig,
-  integerScore: boolean,
-  requestedModel: string,
-): OpenRouterVisionEvaluation {
+interface OpenRouterCompletion {
+  content: unknown;
+  model: string;
+  provider?: string;
+  nativeModel?: string;
+  usage: OpenRouterUsage;
+}
+
+function parseCompletionEnvelope(value: unknown, requestedModel: string): OpenRouterCompletion {
   const body = plainObject(value, 'OpenRouter response');
   const choices = body.choices;
   if (!Array.isArray(choices) || choices.length !== 1) fail('OpenRouter response must contain exactly one choice');
@@ -375,13 +385,98 @@ function parseCompletion(
   const provider = optionalIdentity(body.provider, 'OpenRouter response provider');
   const nativeModel = optionalIdentity(body.native_model, 'OpenRouter response native model');
   return {
-    outcome: parseOpenRouterVisionOutcome(responseKind, message.content, integerScore),
+    content: message.content,
     model,
     ...(provider === undefined ? {} : { provider }),
     ...(nativeModel === undefined ? {} : { nativeModel }),
     usage: parseUsage(body.usage),
-    requestConfig,
   };
+}
+
+/** Transport options shared by every OpenRouter evaluation request. */
+interface OpenRouterTransportRequest {
+  model: string;
+  imagePaths: readonly string[];
+  apiKey?: string;
+  providerSlug?: string;
+  timeoutMs?: number;
+  maximumImageBytes?: number;
+  maximumResponseBytes?: number;
+  maximumOutputTokens?: number;
+  temperature?: number;
+  seed?: number;
+  fetchImplementation?: typeof fetch;
+  environment?: Readonly<Record<string, string | undefined>>;
+}
+
+/**
+ * Validate limits, post one structured-output request with the images, and
+ * parse the envelope. Callers add their own prompt, schema, and outcome parsing.
+ */
+async function requestOpenRouterJson(
+  request: OpenRouterTransportRequest,
+  prompt: string,
+  schemaName: string,
+  schema: Record<string, unknown>,
+  extraConfig: Partial<OpenRouterVisionRequestConfig> = {},
+): Promise<OpenRouterCompletion & { requestConfig: OpenRouterVisionRequestConfig }> {
+  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maximumImageBytes = request.maximumImageBytes ?? DEFAULT_MAXIMUM_IMAGE_BYTES;
+  const maximumResponseBytes = request.maximumResponseBytes ?? DEFAULT_MAXIMUM_RESPONSE_BYTES;
+  const maximumOutputTokens = request.maximumOutputTokens ?? DEFAULT_OPENROUTER_MAXIMUM_OUTPUT_TOKENS;
+  positiveSafeInteger(timeoutMs, 'OpenRouter vision timeout');
+  positiveSafeInteger(maximumImageBytes, 'maximum image bytes');
+  positiveSafeInteger(maximumResponseBytes, 'maximum response bytes');
+  positiveSafeInteger(maximumOutputTokens, 'maximum output tokens');
+  if (timeoutMs > MAXIMUM_TIMEOUT_MS) fail(`OpenRouter vision timeout must not exceed ${MAXIMUM_TIMEOUT_MS} milliseconds`);
+  if (maximumImageBytes > DEFAULT_MAXIMUM_IMAGE_BYTES) fail(`maximum image bytes must not exceed ${DEFAULT_MAXIMUM_IMAGE_BYTES}`);
+  if (maximumResponseBytes > DEFAULT_MAXIMUM_RESPONSE_BYTES) fail(`maximum response bytes must not exceed ${DEFAULT_MAXIMUM_RESPONSE_BYTES}`);
+  if (maximumOutputTokens > MAXIMUM_OUTPUT_TOKENS) fail(`maximum output tokens must not exceed ${MAXIMUM_OUTPUT_TOKENS}`);
+  const temperature = request.temperature ?? 0;
+  if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) fail('OpenRouter temperature must be a number from 0 through 2');
+  if (request.seed !== undefined && !Number.isSafeInteger(request.seed)) fail('OpenRouter seed must be a safe integer');
+  const endpoint = openRouterEndpoint();
+  const apiKey = resolveOpenRouterApiKey(request.apiKey, request.environment);
+  const requestedProviderRouting = providerRouting(request.providerSlug);
+  const requestConfig: OpenRouterVisionRequestConfig = {
+    maximumOutputTokens,
+    reasoning: OPENROUTER_EVALUATION_REASONING,
+    ...extraConfig,
+    ...(requestedProviderRouting === undefined ? {} : { providerRouting: requestedProviderRouting }),
+    ...(request.temperature === undefined ? {} : { temperature }),
+    ...(request.seed === undefined ? {} : { seed: request.seed }),
+  };
+  const images = request.imagePaths.map(path => readLocalVisionImage(path, maximumImageBytes));
+  const executeFetch = request.fetchImplementation ?? fetch;
+  let response: Response;
+  try {
+    response = await executeFetch(endpoint, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        model: request.model,
+        temperature,
+        ...(request.seed === undefined ? {} : { seed: request.seed }),
+        max_tokens: maximumOutputTokens,
+        reasoning: OPENROUTER_EVALUATION_REASONING,
+        stream: false,
+        usage: { include: true },
+        // An unpinned request still refuses hosts that keep or train on it.
+        provider: requestedProviderRouting ?? { data_collection: 'deny' },
+        response_format: { type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } },
+        messages: [{ role: 'user', content: [
+          { type: 'text', text: prompt },
+          ...images.map(image => ({ type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } })),
+        ] }],
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return fail('OpenRouter request failed before a response was received');
+  }
+  if (!response.ok) fail(`OpenRouter request failed with HTTP ${response.status}`);
+  const completion = parseCompletionEnvelope(await readBoundedResponse(response, maximumResponseBytes), request.model);
+  return { ...completion, requestConfig };
 }
 
 /**
@@ -404,64 +499,165 @@ export async function evaluateOpenRouterVision(request: OpenRouterVisionEvaluati
   if (request.integerScore !== undefined && typeof request.integerScore !== 'boolean') fail('OpenRouter integerScore must be a boolean');
   if (request.integerScore === true && request.responseKind !== 'scalar') fail('OpenRouter integerScore is valid only for scalar responses');
   const integerScore = request.integerScore === true;
-  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const maximumImageBytes = request.maximumImageBytes ?? DEFAULT_MAXIMUM_IMAGE_BYTES;
-  const maximumResponseBytes = request.maximumResponseBytes ?? DEFAULT_MAXIMUM_RESPONSE_BYTES;
-  const maximumOutputTokens = request.maximumOutputTokens ?? DEFAULT_OPENROUTER_MAXIMUM_OUTPUT_TOKENS;
-  positiveSafeInteger(timeoutMs, 'OpenRouter vision timeout');
-  positiveSafeInteger(maximumImageBytes, 'maximum image bytes');
-  positiveSafeInteger(maximumResponseBytes, 'maximum response bytes');
-  positiveSafeInteger(maximumOutputTokens, 'maximum output tokens');
-  if (timeoutMs > MAXIMUM_TIMEOUT_MS) fail(`OpenRouter vision timeout must not exceed ${MAXIMUM_TIMEOUT_MS} milliseconds`);
-  if (maximumImageBytes > DEFAULT_MAXIMUM_IMAGE_BYTES) fail(`maximum image bytes must not exceed ${DEFAULT_MAXIMUM_IMAGE_BYTES}`);
-  if (maximumResponseBytes > DEFAULT_MAXIMUM_RESPONSE_BYTES) fail(`maximum response bytes must not exceed ${DEFAULT_MAXIMUM_RESPONSE_BYTES}`);
-  if (maximumOutputTokens > MAXIMUM_OUTPUT_TOKENS) fail(`maximum output tokens must not exceed ${MAXIMUM_OUTPUT_TOKENS}`);
   if (request.minimumScore !== undefined) finiteNumber(request.minimumScore, 'minimum score');
   if (request.maximumScore !== undefined) finiteNumber(request.maximumScore, 'maximum score');
   if (request.minimumScore !== undefined && request.maximumScore !== undefined && request.minimumScore > request.maximumScore) {
     fail('minimum score must not exceed maximum score');
   }
-  const endpoint = openRouterEndpoint();
-  const apiKey = resolveOpenRouterApiKey(request.apiKey, request.environment);
-  const requestedProviderRouting = providerRouting(request.providerSlug);
-  const requestConfig: OpenRouterVisionRequestConfig = {
-    maximumOutputTokens,
-    reasoning: OPENROUTER_EVALUATION_REASONING,
-    ...(integerScore ? { integerScore: true as const } : {}),
-    ...(requestedProviderRouting === undefined ? {} : { providerRouting: requestedProviderRouting }),
+  const completion = await requestOpenRouterJson(
+    request,
+    request.prompt,
+    `dataset_${request.responseKind}_evaluation`,
+    responseSchema(request.responseKind, integerScore),
+    integerScore ? { integerScore: true as const } : {},
+  );
+  const { content, ...receipt } = completion;
+  const evaluation: OpenRouterVisionEvaluation = {
+    outcome: parseOpenRouterVisionOutcome(request.responseKind, content, integerScore),
+    ...receipt,
   };
-  const images = request.imagePaths.map(path => readLocalVisionImage(path, maximumImageBytes));
-  const executeFetch = request.fetchImplementation ?? fetch;
-  let response: Response;
-  try {
-    response = await executeFetch(endpoint, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
-        model: request.model,
-        temperature: 0,
-        max_tokens: maximumOutputTokens,
-        reasoning: OPENROUTER_EVALUATION_REASONING,
-        stream: false,
-        usage: { include: true },
-        // An unpinned request still refuses hosts that keep or train on it.
-        provider: requestedProviderRouting ?? { data_collection: 'deny' },
-        response_format: { type: 'json_schema', json_schema: { name: `dataset_${request.responseKind}_evaluation`, strict: true, schema: responseSchema(request.responseKind, integerScore) } },
-        messages: [{ role: 'user', content: [
-          { type: 'text', text: request.prompt },
-          ...images.map(image => ({ type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } })),
-        ] }],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    return fail('OpenRouter request failed before a response was received');
-  }
-  if (!response.ok) fail(`OpenRouter request failed with HTTP ${response.status}`);
-  const evaluation = parseCompletion(await readBoundedResponse(response, maximumResponseBytes), request.responseKind, requestConfig, integerScore, request.model);
   if (evaluation.outcome.kind === 'scalar') {
     if (request.minimumScore !== undefined && evaluation.outcome.score < request.minimumScore) fail('OpenRouter scalar score was below the requested minimum');
     if (request.maximumScore !== undefined && evaluation.outcome.score > request.maximumScore) fail('OpenRouter scalar score was above the requested maximum');
   }
   return evaluation;
+}
+
+/** One yes/no question about the picture. `id` is stable across runs, for calibration. */
+export interface ChecklistQuestion {
+  id: string;
+  question: string;
+}
+
+export type ChecklistAnswer = 'yes' | 'no' | 'unclear';
+
+export interface ChecklistItem {
+  id: string;
+  answer: ChecklistAnswer;
+  /** What in the picture the answer rests on. */
+  evidence: string;
+}
+
+export interface ChecklistRequest extends OpenRouterTransportRequest {
+  /** A fixed model id. Routers and moving aliases are refused: a checklist judge is calibrated per model. */
+  model: string;
+  imagePaths: readonly string[];
+  questions: readonly ChecklistQuestion[];
+  /** Optional description of what the picture is meant to show. */
+  context?: string;
+}
+
+export interface ChecklistEvaluation {
+  items: ChecklistItem[];
+  model: string;
+  provider?: string;
+  nativeModel?: string;
+  usage: OpenRouterUsage;
+  requestConfig: OpenRouterVisionRequestConfig;
+}
+
+const MAX_CHECKLIST_QUESTIONS = 24;
+const MAX_QUESTION_CHARACTERS = 500;
+const MAX_EVIDENCE_CHARACTERS = 400;
+const CHECKLIST_ANSWERS: readonly ChecklistAnswer[] = Object.freeze(['yes', 'no', 'unclear']);
+
+function fixedModel(model: string): string {
+  const id = boundedText(model, 'Checklist model', MAX_MODEL_CHARACTERS);
+  if (id.startsWith('~') || id.startsWith('openrouter/')) {
+    fail('Checklist model must be a fixed model id, not a router or moving alias, so answers stay comparable');
+  }
+  return id;
+}
+
+function checklistPrompt(questions: readonly ChecklistQuestion[], context: string | undefined): string {
+  return [
+    'Answer each question about the image with "yes", "no" or "unclear".',
+    'Say "unclear" when the image does not show enough to decide. Do not guess.',
+    'For each answer give short evidence: what in the image you looked at.',
+    'Do not score or rate the image.',
+    ...(context === undefined ? [] : ['', `What the image is meant to show: ${context}`]),
+    '',
+    ...questions.map(q => `${q.id}: ${q.question}`),
+  ].join('\n');
+}
+
+function checklistSchema(ids: readonly string[]): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        minItems: ids.length,
+        maxItems: ids.length,
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', enum: [...ids] },
+            answer: { type: 'string', enum: [...CHECKLIST_ANSWERS] },
+            evidence: { type: 'string' },
+          },
+          required: ['id', 'answer', 'evidence'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['items'],
+    additionalProperties: false,
+  };
+}
+
+/** Parse a checklist reply: every question answered exactly once, nothing else. */
+export function parseChecklistOutcome(content: unknown, ids: readonly string[]): ChecklistItem[] {
+  const result = parseModelJson(content);
+  if (Object.keys(result).length !== 1 || !Array.isArray(result.items)) {
+    fail('Checklist response must be exactly { "items": [...] }');
+  }
+  const byId = new Map<string, ChecklistItem>();
+  for (const raw of result.items) {
+    const item = plainObject(raw, 'Checklist item');
+    if (Object.keys(item).length !== 3) fail('Checklist item must have exactly id, answer and evidence');
+    const { id, answer, evidence } = item;
+    if (typeof id !== 'string' || !ids.includes(id)) fail('Checklist item id must be one of the questions asked');
+    if (byId.has(id)) fail(`Checklist question ${id} was answered twice`);
+    if (typeof answer !== 'string' || !CHECKLIST_ANSWERS.includes(answer as ChecklistAnswer)) {
+      fail('Checklist answer must be "yes", "no" or "unclear"');
+    }
+    if (typeof evidence !== 'string' || evidence.includes('\0')) fail('Checklist evidence must be a string');
+    byId.set(id, { id, answer: answer as ChecklistAnswer, evidence: evidence.trim().slice(0, MAX_EVIDENCE_CHARACTERS) });
+  }
+  const missing = ids.filter(id => !byId.has(id));
+  if (missing.length > 0) fail(`Checklist response left questions unanswered: ${missing.join(', ')}`);
+  return ids.map(id => byId.get(id)!);
+}
+
+/**
+ * Ask a fixed vision model a list of yes/no questions about one or two images.
+ * Returns an answer and evidence per question and no score: aggregate the
+ * answers yourself, and calibrate the judge against your own verdicts.
+ */
+export async function evaluateChecklist(request: ChecklistRequest): Promise<ChecklistEvaluation> {
+  const model = fixedModel(request.model);
+  if (!Array.isArray(request.imagePaths) || request.imagePaths.length < 1 || request.imagePaths.length > MAX_IMAGES) {
+    fail(`Checklist evaluation requires from 1 through ${MAX_IMAGES} images`);
+  }
+  if (!Array.isArray(request.questions) || request.questions.length < 1 || request.questions.length > MAX_CHECKLIST_QUESTIONS) {
+    fail(`Checklist evaluation requires from 1 through ${MAX_CHECKLIST_QUESTIONS} questions`);
+  }
+  const ids: string[] = [];
+  for (const question of request.questions) {
+    const id = boundedText(question?.id, 'Checklist question id', 64);
+    if (!/^[A-Za-z0-9_.-]+$/.test(id)) fail('Checklist question id must use letters, digits, ".", "_" or "-"');
+    if (ids.includes(id)) fail(`Checklist question id ${id} is repeated`);
+    boundedText(question.question, 'Checklist question', MAX_QUESTION_CHARACTERS);
+    ids.push(id);
+  }
+  const context = request.context === undefined ? undefined : boundedText(request.context, 'Checklist context', 2_000);
+  const completion = await requestOpenRouterJson(
+    { ...request, model },
+    checklistPrompt(request.questions, context),
+    'checklist_evaluation',
+    checklistSchema(ids),
+  );
+  const { content, ...receipt } = completion;
+  return { items: parseChecklistOutcome(content, ids), ...receipt };
 }

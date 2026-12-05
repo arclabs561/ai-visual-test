@@ -73,7 +73,7 @@ copyTestAssets(join(ROOT, 'test'), join(STAGE, 'test'));
 
 const packageJson = JSON.parse(readFileSync(join(STAGE, 'package.json'), 'utf8'));
 packageJson.private = true;
-for (const subpath of ['.', './validators', './temporal', './multi-modal', './ensemble', './game', './perception', './video', './extractors', './errors', './persona', './utils', './playwright', './vitest', './jest', './improvement']) {
+for (const subpath of ['.', './validators', './temporal', './multi-modal', './ensemble', './game', './perception', './video', './checklist', './extractors', './errors', './persona', './utils', './playwright', './vitest', './jest', './improvement']) {
   const route = packageJson.exports?.[subpath];
   if (!route || typeof route !== 'object') {
     throw new Error(`Missing staged package route: ${subpath}`);
@@ -101,6 +101,9 @@ for (const subpath of ['.', './validators', './temporal', './multi-modal', './en
   } else if (subpath === './video') {
     route.import = './src/video.js';
     route.types = './src/video.d.ts';
+  } else if (subpath === './checklist') {
+    route.import = './src/checklist.js';
+    route.types = './src/checklist.d.ts';
   } else if (subpath === './ensemble') {
     route.import = './src/ensemble/index.js';
     route.types = './src/ensemble/index.d.ts';

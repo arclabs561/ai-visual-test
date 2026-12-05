@@ -25,6 +25,17 @@ These entries identify source changes without assigning a package release.
   it now disables judging even when a key is set. `Config` gains
   `disabledReason` (`'explicit'`, `'missing-api-key'` or `null`).
 
+### Added
+- `@arclabs561/ai-visual-test/checklist`: `evaluateChecklist` asks a vision
+  model through OpenRouter a list of questions about one or two images and
+  returns `yes`, `no` or `unclear` with evidence for each, and no score. The
+  model must be a fixed id; `openrouter/auto` and `~...-latest` aliases are
+  refused, since answers are compared per judge. The reply must answer every
+  question exactly once.
+- `evaluateOpenRouterVision` and `evaluateChecklist` take per-call
+  `temperature` (default 0) and `seed`; overrides are recorded in
+  `requestConfig`.
+
 ### Changed
 - The published package is no longer obfuscated. `npm run build` now copies the
   staged sources to `dist/` unchanged (`scripts/build-dist.mjs`). Earlier

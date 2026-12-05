@@ -308,3 +308,20 @@ test('rejects malformed usage records instead of guessing token or cost values',
     /cost must be a non-negative finite number/,
   );
 });
+
+test('an unpinned request still denies data collection', async () => {
+  const { directory, png } = imageDirectory();
+  try {
+    const bodies = [];
+    await evaluateOpenRouterVision({
+      imagePaths: [png], prompt: 'Score.', model: 'model/a', responseKind: 'scalar', apiKey: 'test-key',
+      fetchImplementation: async (_url, init) => {
+        bodies.push(JSON.parse(init.body));
+        return completion('{"score":4}', { model: 'model/a' });
+      },
+    });
+    assert.deepEqual(bodies[0].provider, { data_collection: 'deny' });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

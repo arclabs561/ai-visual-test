@@ -444,7 +444,8 @@ export async function evaluateOpenRouterVision(request: OpenRouterVisionEvaluati
         reasoning: OPENROUTER_EVALUATION_REASONING,
         stream: false,
         usage: { include: true },
-        ...(requestedProviderRouting === undefined ? {} : { provider: requestedProviderRouting }),
+        // An unpinned request still refuses hosts that keep or train on it.
+        provider: requestedProviderRouting ?? { data_collection: 'deny' },
         response_format: { type: 'json_schema', json_schema: { name: `dataset_${request.responseKind}_evaluation`, strict: true, schema: responseSchema(request.responseKind, integerScore) } },
         messages: [{ role: 'user', content: [
           { type: 'text', text: request.prompt },

@@ -220,6 +220,15 @@ function geminiAdapter(): ProviderAdapter {
   };
 }
 
+/**
+ * OpenAI reasoning models (o1, o3, o4-mini, gpt-5 and their routed names)
+ * reject `temperature` and `top_p`. Matching on "mini" used to drop them for
+ * every gemini-* model too.
+ */
+function rejectsSamplingParameters(model: string): boolean {
+  return /(^|\/)(o\d|gpt-5)/.test(model);
+}
+
 function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): ProviderAdapter {
   return {
     provider,
@@ -250,9 +259,14 @@ function openAICompatibleAdapter(provider: 'openai' | 'groq' | 'openrouter'): Pr
             ? { reasoning_effort: 'none' }
             : {}),
           ...(responseFormat ? { response_format: responseFormat } : {}),
-          ...(config.model.includes('mini') || config.model.includes('gpt-5')
+          ...(rejectsSamplingParameters(config.model)
             ? {}
             : { temperature: API_CONSTANTS.DEFAULT_TEMPERATURE, top_p: API_CONSTANTS.DEFAULT_TOP_P }),
+          // Screenshots can hold private pages: OpenRouter must route only to
+          // providers that do not keep or train on requests, and report cost.
+          ...(provider === 'openrouter'
+            ? { provider: { data_collection: 'deny' }, usage: { include: true } }
+            : {}),
           ...(config.model.startsWith('gpt-4o') || config.model.startsWith('gpt-5')
             ? { max_completion_tokens: maxOutputTokens }
             : { max_tokens: maxOutputTokens }),

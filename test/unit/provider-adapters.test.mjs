@@ -181,3 +181,47 @@ test('provider envelope failures retain status and retry semantics', async () =>
     error => error instanceof ProviderError && error.details.failureKind === 'response_envelope',
   );
 });
+
+test('OpenRouter requests deny data collection and ask for usage', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  };
+  const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
+  await getProviderAdapter('openrouter').call({
+    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'google/gemini-2.5-flash' },
+  });
+  await getProviderAdapter('openai').call({
+    ...common, config: { apiUrl: 'https://provider.invalid/v1', model: 'gpt-4o' },
+  });
+  assert.deepEqual(bodies[0].provider, { data_collection: 'deny' });
+  assert.deepEqual(bodies[0].usage, { include: true });
+  assert.equal(bodies[1].provider, undefined, 'only OpenRouter takes routing preferences');
+});
+
+test('sampling parameters are dropped only for reasoning models', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  };
+  const common = { images: [], prompt: 'look', signal: new AbortController().signal, apiKey: 'test-key' };
+  const models = [
+    ['openrouter', 'google/gemini-2.5-flash', true],
+    ['openai', 'gpt-4o-mini', true],
+    ['openai', 'o4-mini', false],
+    ['openai', 'gpt-5', false],
+    ['openrouter', 'openai/o3', false],
+  ];
+  for (const [provider, model] of models) {
+    await getProviderAdapter(provider).call({ ...common, config: { apiUrl: 'https://provider.invalid/v1', model } });
+  }
+  models.forEach(([provider, model, sends], i) => {
+    assert.equal('temperature' in bodies[i], sends, `${provider}/${model}`);
+  });
+});
